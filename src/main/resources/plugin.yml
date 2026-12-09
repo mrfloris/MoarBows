@@ -6,7 +6,7 @@ softdepend: [ WorldGuard ]
 api-version: '26.2'
 website: https://github.com/mrfloris/MoarBows
 contributors: [mrfloris]
-description: Unofficial Java 25 and Paper 26.2/26.3 update of Indyuce's MoarBows
+description: Unofficial Java 25 and Paper 26.x update of Indyuce's MoarBows
 commands:
   moarbows:
     description: Main command.

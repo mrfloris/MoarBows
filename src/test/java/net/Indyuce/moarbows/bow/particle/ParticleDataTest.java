@@ -25,6 +25,10 @@ class ParticleDataTest {
         assertEquals(Particle.DUST, ParticleData.parseParticle("REDSTONE"));
         assertEquals(Particle.HAPPY_VILLAGER, ParticleData.parseParticle("VILLAGER_HAPPY"));
         assertEquals(Particle.INSTANT_EFFECT, ParticleData.parseParticle("SPELL_INSTANT"));
+        Particle snowball = ParticleData.parseParticle("ITEM_SNOWBALL");
+        assertTrue(snowball == Particle.ITEM || snowball.name().equals("ITEM_SNOWBALL"));
+        assertSame(snowball, ParticleData.parseParticle("SNOWBALL"));
+        assertEquals(Particle.SNOWFLAKE, ParticleData.parseParticle("SNOW_SHOVEL"));
         assertThrows(IllegalArgumentException.class, () -> new ParticleData(Particle.VIBRATION));
     }
 }

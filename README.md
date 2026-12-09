@@ -1,15 +1,15 @@
 # MoarBows
 
-An unofficial, vibe-coded attempt to upgrade Indyuce's MoarBows to Java 25 and Paper 26.3+, with Paper 26.2 compatibility.
+An unofficial update of Indyuce's MoarBows for Java 25 and Paper 26.x, with early alpha support for Paper 26.4 build 53.
 
-This is a public **beta testing fork**, based on [Indyuce/moar-bows](https://github.com/Indyuce/moar-bows) at `38747cf1b731136d5faadba0946638edf206dd8d` (upstream version 2.7). Original authorship and history are preserved. It is not an official Indyuce release. Future 26.3+ compatibility is an aim and must be checked on each Paper update.
+This is a public **beta testing fork** based on upstream version 2.7 at `38747cf1b731136d5faadba0946638edf206dd8d`. Original authorship and history are preserved. Paper compatibility is checked against specific builds. [Indyuce/moar-bows](https://github.com/Indyuce/moar-bows)
 
 [Download the testing JAR](https://github.com/mrfloris/MoarBows/releases) · [Report a test result](https://github.com/mrfloris/MoarBows/issues)
 
 ## Requirements and installation
 
-- **Java 25** and **Paper 26.2 or 26.3**. This fork does not target older Spigot/Paper or Folia.
-- Use the single `MoarBows-2.8.0-beta.1.jar` from the GitHub prerelease assets. It is compiled against `io.papermc.paper:paper-api:26.2.build.129-stable`, with `api-version: '26.2'`.
+- **Java 25 or later** and **Paper 26.2 or later**. The tested Paper builds are 26.2 build 129, 26.3 build 134, and 26.4 build 53. Paper 26.4 build 53 is experimental and intended for isolated staging.
+- Use `MoarBows-2.8.0-beta.2.jar` from the GitHub prerelease assets. It is compiled against `io.papermc.paper:paper-api:26.4.build.53-alpha` and declares `api-version: '26.2'`.
 - Stop an isolated test server, back up `plugins/MoarBows/`, replace the old MoarBows JAR, then start the server. Do not leave both versions installed. Wait for `MoarBows ready: 28 bows, ... recipes.` before using commands.
 - WorldGuard remains optional. Install WorldEdit/WorldGuard versions compatible with your exact server if using protection integration. An installed but disabled/broken WorldGuard causes MoarBows to fail closed. Real WorldGuard gameplay integration has not yet been verified in this fork.
 - No AncientGates plugin, server JAR, world, or credentials are included in this project or the release JAR.
@@ -58,15 +58,16 @@ The old `update-notify` setting/permission is retained for configuration compati
 
 ## Build
 
-Install JDK 25 and set `JAVA_HOME` to it:
+Install Oracle JDK 25 for Maven and compilation and Oracle JDK 27 for forked tests. The wrapper discovers both installed JDKs on macOS at invocation time. Set `MOARBOWS_BUILD_JAVA_HOME` and `MOARBOWS_TEST_JAVA_HOME` to specify installed homes explicitly or to build on another platform.
 
 ```sh
 ./mvnw -B -ntp clean verify
-# Additional compile/test check; do not use this as the release baseline:
+# Optional compile/test checks against the earlier Paper APIs
+./mvnw -B -ntp -Dpaper.version=26.2.build.129-stable clean verify
 ./mvnw -B -ntp -Dpaper.version=26.3.build.134-beta clean verify
 ```
 
-The output is `target/MoarBows-2.8.0-beta.1.jar`. The Maven 3.9.11 wrapper distribution has a SHA-256 pin; dependencies and plugins have explicit versions and JAR timestamps are fixed. The optional integration uses upstream's pinned WorldGuard/WorldEdit distribution APIs from Phoenix's repository, with transitive dependencies excluded; those plugin binaries are not bundled. GitHub Actions builds/tests with Java 25 against both pinned APIs and uploads JAR artifacts. The release asset is always produced from the 26.2 baseline.
+The output is `target/MoarBows-2.8.0-beta.2.jar` with Java 25 bytecode. The wrapper validates each Java major version and vendor before running Maven and uses installed JDKs. The Maven 3.9.11 distribution has a SHA-256 pin, dependencies and plugins have explicit versions, and JAR timestamps are fixed. The optional integration uses upstream's pinned WorldGuard/WorldEdit distribution APIs from Phoenix's repository. GitHub Actions compiles against all three pinned Paper APIs and runs the regression suite on Oracle JDK 27. The default Paper 26.4 build produces the prerelease asset.
 
 ## Testing behavior and limitations
 
@@ -80,4 +81,4 @@ Read [the testing checklist](docs/TESTING.md) before treating this build as prod
 
 Original plugin by **Indyuce**: [source](https://github.com/Indyuce/moar-bows), [Spigot resource](https://www.spigotmc.org/resources/moar-bows.36387/). Upstream did not include a LICENSE/COPYING file at the recorded commit; this fork does not invent one or claim new rights over upstream code. Existing embedded notices are retained.
 
-Paper API discovery starts at the live [documentation index](https://docs.papermc.io/llms.txt), followed by [project setup](https://docs.papermc.io/paper/dev/project-setup/), [plugin metadata](https://docs.papermc.io/paper/dev/plugin-yml/), [scheduling](https://docs.papermc.io/paper/dev/scheduler/), [roadmap](https://docs.papermc.io/paper/dev/roadmap/), and exact [26.2](https://jd.papermc.io/paper/26.2/)/[26.3](https://jd.papermc.io/paper/26.3/) Javadocs. See [CHANGELOG.md](CHANGELOG.md) for this fork's changes.
+Paper API discovery starts at the live documentation index, followed by project setup, plugin metadata, scheduling, the roadmap, and the target version's Javadocs. See the changelog for this fork's changes. [Paper documentation index](https://docs.papermc.io/llms.txt) · [Paper 26.4 Javadocs](https://jd.papermc.io/paper/26.4/) · [Changelog](CHANGELOG.md)

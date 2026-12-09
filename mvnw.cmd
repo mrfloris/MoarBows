@@ -22,25 +22,35 @@
 @REM Apache Maven Wrapper startup batch script, version 3.3.4
 @REM
 @REM Optional ENV vars
+@REM   MOARBOWS_BUILD_JAVA_HOME - installed Oracle JDK 25 home
+@REM   MOARBOWS_TEST_JAVA_HOME - installed Oracle JDK 27 home
 @REM   MVNW_REPOURL - repo url base for downloading maven distribution
 @REM   MVNW_USERNAME/MVNW_PASSWORD - user and password for downloading maven
 @REM   MVNW_VERBOSE - true: enable verbose log; others: silence the output
 @REM ----------------------------------------------------------------------------
 
+@SETLOCAL
 @IF "%__MVNW_ARG0_NAME__%"=="" (SET __MVNW_ARG0_NAME__=%~nx0)
 @SET __MVNW_CMD__=
 @SET __MVNW_ERROR__=
 @SET __MVNW_PSMODULEP_SAVE=%PSModulePath%
 @SET PSModulePath=
 @FOR /F "usebackq tokens=1* delims==" %%A IN (`powershell -noprofile "& {$scriptDir='%~dp0'; $script='%__MVNW_ARG0_NAME__%'; icm -ScriptBlock ([Scriptblock]::Create((Get-Content -Raw '%~f0'))) -NoNewScope}"`) DO @(
-  IF "%%A"=="MVN_CMD" (set __MVNW_CMD__=%%B) ELSE IF "%%B"=="" (echo %%A) ELSE (echo %%A=%%B)
+  IF "%%A"=="MVN_CMD" (set "__MVNW_CMD__=%%B") ELSE (
+    IF "%%A"=="MOARBOWS_BUILD_HOME" (set "JAVA_HOME=%%B") ELSE (
+      IF "%%A"=="MOARBOWS_TEST_HOME" (set "MOARBOWS_VALIDATED_TEST_HOME=%%B") ELSE (
+        IF "%%B"=="" (echo %%A) ELSE (echo %%A=%%B)
+      )
+    )
+  )
 )
 @SET PSModulePath=%__MVNW_PSMODULEP_SAVE%
 @SET __MVNW_PSMODULEP_SAVE=
 @SET __MVNW_ARG0_NAME__=
 @SET MVNW_USERNAME=
 @SET MVNW_PASSWORD=
-@IF NOT "%__MVNW_CMD__%"=="" ("%__MVNW_CMD__%" %*)
+@SET MAVEN_SKIP_RC=1
+@IF NOT "%__MVNW_CMD__%"=="" ("%__MVNW_CMD__%" %* "-Dmoarbows.javac=%JAVA_HOME%\bin\javac.exe" "-Dmoarbows.testJava=%MOARBOWS_VALIDATED_TEST_HOME%\bin\java.exe")
 @echo Cannot start maven from wrapper >&2 && exit /b 1
 @GOTO :EOF
 : end batch / begin powershell #>
@@ -49,6 +59,38 @@ $ErrorActionPreference = "Stop"
 if ($env:MVNW_VERBOSE -eq "true") {
   $VerbosePreference = "Continue"
 }
+
+function Select-Jdk($override, $major) {
+  $jdkPath = [Environment]::GetEnvironmentVariable($override)
+  if (!$jdkPath -or !(Test-Path -LiteralPath "$jdkPath/bin/java.exe" -PathType Leaf) -or
+      !(Test-Path -LiteralPath "$jdkPath/bin/javac.exe" -PathType Leaf)) {
+    throw "Set $override to the home of an installed Oracle JDK $major."
+  }
+  $jdkPath = (Resolve-Path -LiteralPath $jdkPath).ProviderPath
+  $process = New-Object System.Diagnostics.Process
+  $process.StartInfo.FileName = "$jdkPath/bin/java.exe"
+  $process.StartInfo.Arguments = '-XshowSettings:properties -version'
+  $process.StartInfo.UseShellExecute = $false
+  $process.StartInfo.RedirectStandardError = $true
+  foreach ($option in @('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS')) {
+    $process.StartInfo.EnvironmentVariables.Remove($option)
+  }
+  [void]$process.Start()
+  $settings = $process.StandardError.ReadToEnd()
+  $process.WaitForExit()
+  if ($process.ExitCode -ne 0 -or $settings -notmatch "(?m)^\s*java\.specification\.version = $major\r?$" -or
+      $settings -notmatch '(?m)^\s*java\.vendor = Oracle Corporation\r?$') {
+    throw "Expected Oracle JDK $major at $jdkPath. Set $override to a valid installed Oracle JDK."
+  }
+  $null = $settings -match '(?m)^\s*java\.version = ([^\r\n]+)'
+  Write-Host "MoarBows $override uses Oracle JDK $($Matches[1]) at $jdkPath"
+  return $jdkPath
+}
+
+$compilerHome = Select-Jdk 'MOARBOWS_BUILD_JAVA_HOME' 25
+$testHome = Select-Jdk 'MOARBOWS_TEST_JAVA_HOME' 27
+Write-Output "MOARBOWS_BUILD_HOME=$compilerHome"
+Write-Output "MOARBOWS_TEST_HOME=$testHome"
 
 # calculate distributionUrl, requires .mvn/wrapper/maven-wrapper.properties
 $distributionUrl = (Get-Content -Raw "$scriptDir/.mvn/wrapper/maven-wrapper.properties" | ConvertFrom-StringData).distributionUrl

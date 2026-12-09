@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        paper: ['26.2.build.129-stable', '26.3.build.134-beta']
+        paper: ['26.2.build.129-stable', '26.3.build.134-beta', '26.4.build.53-alpha']
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Install Oracle JDK 27 for tests
@@ -30,30 +30,11 @@ jobs:
           java-version: '25'
           check-latest: true
           cache: maven
-      - name: Verify Oracle compiler and test JDKs
-        env:
-          ONE_MB_BUILD_JAVA_HOME: ${{ steps.java25.outputs.path }}
-          ONE_MB_TEST_JAVA_HOME: ${{ steps.java27.outputs.path }}
-        run: |
-          verify_jdk() {
-            local home="$1" major="$2" settings
-            settings=$("$home/bin/java" -XshowSettings:properties -version 2>&1)
-            grep -Eq "^[[:space:]]*java.specification.version = $major$" <<< "$settings"
-            grep -Eq '^[[:space:]]*java.vendor = Oracle Corporation$' <<< "$settings"
-            "$home/bin/java" --version
-            "$home/bin/javac" --version
-          }
-          verify_jdk "$ONE_MB_BUILD_JAVA_HOME" 25
-          verify_jdk "$ONE_MB_TEST_JAVA_HOME" 27
       - name: Clean build and regression tests
         env:
-          ONE_MB_TEST_JAVA_HOME: ${{ steps.java27.outputs.path }}
-        run: >-
-          ./mvnw -V -B -ntp -Dpaper.version=${{ matrix.paper }}
-          -Dmaven.compiler.release=25
-          -Djvm="$ONE_MB_TEST_JAVA_HOME/bin/java"
-          -DforkCount=1 -DskipTests=false -Dmaven.test.skip=false
-          clean verify
+          MOARBOWS_BUILD_JAVA_HOME: ${{ steps.java25.outputs.path }}
+          MOARBOWS_TEST_JAVA_HOME: ${{ steps.java27.outputs.path }}
+        run: ./mvnw -V -B -ntp -Dpaper.version=${{ matrix.paper }} clean verify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: MoarBows-${{ matrix.paper }}

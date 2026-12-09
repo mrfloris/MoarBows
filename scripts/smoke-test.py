@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test a release JAR twice on pinned, isolated Paper servers with Java 25."""
+"""Test a release JAR twice on a pinned, isolated Paper server with Oracle JDK 27."""
 
 import argparse
 import hashlib
@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 import zipfile
@@ -16,11 +17,41 @@ import zipfile
 BUILDS = {
     "26.2": (129, "b1d8f6bfa1b6101fa8e947b53041cb3bdf5540e7b83b6547ca19ba7edefeb083", 25584),
     "26.3": (134, "16c5494aed1015de4e7c6e5aefece74e0b398f733bd3fcd8975c820598c19bca", 25585),
+    "26.4": (53, "1972d2686263cb3419436c0bf3f3a688c7ea870cd415afdee46acc6d52d0af58", 25586),
 }
 ROOT = Path(__file__).resolve().parents[1]
+EXECUTABLE_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
-def build_probe(server, plugin, java):
+def oracle_jdk(major, override, home_variable):
+    if override:
+        home = Path(override).expanduser().resolve()
+    elif os.environ.get(home_variable):
+        home = Path(os.environ[home_variable]).expanduser().resolve()
+    elif sys.platform == "darwin":
+        discovery = subprocess.run(["/usr/libexec/java_home", "-F", "-v", str(major)],
+                                   capture_output=True, text=True)
+        if discovery.returncode:
+            raise RuntimeError(f"Install Oracle JDK {major} or set {home_variable}")
+        home = Path(discovery.stdout.strip())
+    else:
+        raise RuntimeError(f"Set {home_variable} to an installed Oracle JDK {major}")
+
+    java = home / "bin" / f"java{EXECUTABLE_SUFFIX}"
+    javac = home / "bin" / f"javac{EXECUTABLE_SUFFIX}"
+    if not os.access(java, os.X_OK) or not os.access(javac, os.X_OK):
+        raise RuntimeError(f"Set {home_variable} to a complete Oracle JDK {major}: {home}")
+    settings = subprocess.run([java, "-XshowSettings:properties", "-version"],
+                              capture_output=True, text=True, check=True).stderr
+    if not re.search(rf"(?m)^\s*java\.specification\.version = {major}$", settings) or not re.search(
+            r"(?m)^\s*java\.vendor = Oracle Corporation$", settings):
+        raise RuntimeError(f"Expected Oracle JDK {major} at {home}; set {home_variable}")
+    print(f"Oracle JDK {major}: {home} ({subprocess.check_output([java, '--version'], text=True).splitlines()[0]})",
+          flush=True)
+    return java, javac
+
+
+def build_probe(server, plugin, javac):
     output = server / "smoke-classes"
     output.mkdir(exist_ok=True)
     dependencies = sorted((server / "libraries").rglob("*.jar"))
@@ -32,16 +63,11 @@ def build_probe(server, plugin, java):
         if cached.is_file():
             shutil.copyfile(cached, annotations)
         else:
-            with urllib.request.urlopen("https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.1.0/annotations-26.1.0.jar", timeout=60) as response, annotations.open("wb") as output:
-                shutil.copyfileobj(response, output)
+            with urllib.request.urlopen("https://repo.maven.apache.org/maven2/org/jetbrains/annotations/26.1.0/annotations-26.1.0.jar", timeout=60) as response, annotations.open("wb") as destination:
+                shutil.copyfileobj(response, destination)
     dependencies.append(annotations)
     if hashlib.sha256(annotations.read_bytes()).hexdigest() != "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054":
         raise RuntimeError("Pinned compile-time annotations checksum mismatch")
-    javac = Path(java).with_name("javac")
-    if not javac.is_file():
-        javac = shutil.which("javac")
-    if not javac or not dependencies:
-        raise RuntimeError("Java 25 javac and prepared Paper libraries are required for the smoke probe")
     command = [str(javac), "--release", "25", "-encoding", "UTF-8", "-cp",
                os.pathsep.join(map(str, [plugin, *dependencies])), "-d", str(output)]
     command += list(map(str, (ROOT / "src/smoke/java").rglob("*.java")))
@@ -61,7 +87,8 @@ def wait_for(process, log, predicate, timeout=120):
             return content
         if process.poll() is not None:
             raise RuntimeError(f"Server exited before the expected result; see {log}")
-        if "Unsupported API version" in content or "MOARBOWS_SMOKE_FAILURE" in content:
+        if ("Unsupported API version" in content or "Error initializing plugin 'MoarBows.jar'" in content
+                or "MOARBOWS_SMOKE_FAILURE" in content):
             raise RuntimeError(f"Plugin or smoke assertion failed; see {log}")
         time.sleep(0.25)
     raise RuntimeError(f"Timed out waiting for server; see {log}")
@@ -132,7 +159,7 @@ def main():
     parser.add_argument("--accept-eula", action="store_true", help="Accept https://aka.ms/MinecraftEULA for this test server")
     parser.add_argument("--version", choices=BUILDS, required=True)
     parser.add_argument("--jar", type=Path, required=True, help="Built production MoarBows JAR")
-    parser.add_argument("--java", default="java", help="Java 25 executable; sibling javac is used for the probe")
+    parser.add_argument("--java", type=Path, help="Installed Oracle JDK 27 java executable for Paper")
     parser.add_argument("--server-dir", type=Path, help="Prepared isolated smoke server, never a live server")
     parser.add_argument("--server-jar", type=Path, help="Existing official server JAR, checksum verified")
     args = parser.parse_args()
@@ -141,8 +168,12 @@ def main():
     plugin = args.jar.resolve()
     if not plugin.is_file():
         parser.error("Production JAR does not exist")
+    if args.java and args.java.name != f"java{EXECUTABLE_SUFFIX}":
+        parser.error("--java must point to the java executable in the Oracle JDK 27 bin directory")
+    _, javac = oracle_jdk(25, None, "MOARBOWS_BUILD_JAVA_HOME")
+    java, _ = oracle_jdk(27, args.java.resolve().parent.parent if args.java else None, "MOARBOWS_TEST_JAVA_HOME")
     build, checksum, port = BUILDS[args.version]
-    server = (args.server_dir or ROOT / f".scratch/runtime/paper-smoke-{args.version}-{build}").resolve()
+    server = (args.server_dir or ROOT / f".scratch/runtime/Paper-{args.version}").resolve()
     marker = server / ".moarbows-smoke-server"
     if server.exists() and not marker.exists():
         unexpected = set(p.name for p in server.iterdir()) - {"paper.jar", "libraries", "cache", "versions"}
@@ -156,15 +187,13 @@ def main():
             shutil.copyfile(args.server_jar, target)
     elif not target.exists():
         url = f"https://fill-data.papermc.io/v1/objects/{checksum}/paper-{args.version}-{build}.jar"
-        request = urllib.request.Request(url, headers={"User-Agent": "MoarBows-Compatibility-Smoke/1.0"})
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "MoarBows-Compatibility-Smoke/1.0 (https://github.com/mrfloris/MoarBows)"
+        })
         with urllib.request.urlopen(request, timeout=60) as response, target.open("wb") as output:
             shutil.copyfileobj(response, output)
     if hashlib.sha256(target.read_bytes()).hexdigest() != checksum:
         parser.error("Pinned Paper server checksum mismatch")
-    java = shutil.which(args.java) or args.java
-    java_version = subprocess.check_output([java, "-version"], stderr=subprocess.STDOUT, text=True)
-    if not re.search(r'version "25(?:\.|\")', java_version):
-        parser.error("This compatibility smoke test requires Java 25")
     plugins = server / "plugins"
     plugins.mkdir(exist_ok=True)
     other_plugins = [p.name for p in plugins.glob("*.jar") if p.name not in {"MoarBows.jar", "MoarBowsSmoke.jar"}]
@@ -184,7 +213,7 @@ def main():
         '"biome":"minecraft:plains"}\n')
     if not list((server / "libraries").rglob("paper-api-*.jar")):
         subprocess.run([java, "-Dpaperclip.patchonly=true", "-jar", "paper.jar"], cwd=server, check=True)
-    build_probe(server, plugin, java)
+    build_probe(server, plugin, javac)
     data = plugins / "MoarBows"
     legacy = {}
     config = data / "config.yml"

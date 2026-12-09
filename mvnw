@@ -23,7 +23,8 @@
 #
 # Optional ENV vars
 # -----------------
-#   JAVA_HOME - location of a JDK home dir, required when download maven via java source
+#   MOARBOWS_BUILD_JAVA_HOME - installed Oracle JDK 25 home (discovered on macOS)
+#   MOARBOWS_TEST_JAVA_HOME - installed Oracle JDK 27 home (discovered on macOS)
 #   MVNW_REPOURL - repo url base for downloading maven distribution
 #   MVNW_USERNAME/MVNW_PASSWORD - user and password for downloading maven
 #   MVNW_VERBOSE - true: enable verbose log; debug: trace the mvnw script; others: silence the output
@@ -34,49 +35,13 @@ set -euf
 
 # OS specific support.
 native_path() { printf %s\\n "$1"; }
+posix_path() { printf %s\\n "$1"; }
 case "$(uname)" in
 CYGWIN* | MINGW*)
-  [ -z "${JAVA_HOME-}" ] || JAVA_HOME="$(cygpath --unix "$JAVA_HOME")"
   native_path() { cygpath --path --windows "$1"; }
+  posix_path() { cygpath --unix "$1"; }
   ;;
 esac
-
-# set JAVACMD and JAVACCMD
-set_java_home() {
-  # For Cygwin and MinGW, ensure paths are in Unix format before anything is touched
-  if [ -n "${JAVA_HOME-}" ]; then
-    if [ -x "$JAVA_HOME/jre/sh/java" ]; then
-      # IBM's JDK on AIX uses strange locations for the executables
-      JAVACMD="$JAVA_HOME/jre/sh/java"
-      JAVACCMD="$JAVA_HOME/jre/sh/javac"
-    else
-      JAVACMD="$JAVA_HOME/bin/java"
-      JAVACCMD="$JAVA_HOME/bin/javac"
-
-      if [ ! -x "$JAVACMD" ] || [ ! -x "$JAVACCMD" ]; then
-        echo "The JAVA_HOME environment variable is not defined correctly, so mvnw cannot run." >&2
-        echo "JAVA_HOME is set to \"$JAVA_HOME\", but \"\$JAVA_HOME/bin/java\" or \"\$JAVA_HOME/bin/javac\" does not exist." >&2
-        return 1
-      fi
-    fi
-  else
-    JAVACMD="$(
-      'set' +e
-      'unset' -f command 2>/dev/null
-      'command' -v java
-    )" || :
-    JAVACCMD="$(
-      'set' +e
-      'unset' -f command 2>/dev/null
-      'command' -v javac
-    )" || :
-
-    if [ ! -x "${JAVACMD-}" ] || [ ! -x "${JAVACCMD-}" ]; then
-      echo "The java/javac command does not exist in PATH nor is JAVA_HOME set, so mvnw cannot run." >&2
-      return 1
-    fi
-  fi
-}
 
 # hash string like Java String::hashCode
 hash_string() {
@@ -96,6 +61,34 @@ die() {
   printf %s\\n "$1" >&2
   exit 1
 }
+
+select_jdk() {
+  jdk_home="$1" jdk_major="$2" jdk_override="$3"
+  if [ -z "$jdk_home" ] && [ "$(uname -s)" = Darwin ]; then
+    jdk_home="$(/usr/libexec/java_home -F -v "$jdk_major" 2>/dev/null)" || jdk_home=
+  fi
+  if [ -z "$jdk_home" ]; then
+    die "Set $jdk_override to the home of an installed Oracle JDK $jdk_major."
+  fi
+  jdk_home="$(posix_path "$jdk_home")"
+  jdk_home="$(CDPATH='' cd "$jdk_home" 2>/dev/null && pwd -P)" || die "$jdk_override is not an existing JDK home."
+  [ -x "$jdk_home/bin/java" ] && [ -x "$jdk_home/bin/javac" ] ||
+    die "$jdk_override must point to a JDK home with bin/java and bin/javac."
+  jdk_settings="$(env -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
+    "$jdk_home/bin/java" -XshowSettings:properties -version 2>&1)" ||
+    die "Could not inspect the JDK at $jdk_home."
+  if ! printf '%s\n' "$jdk_settings" | grep -Eq "^[[:space:]]*java.specification.version = $jdk_major\$" ||
+     ! printf '%s\n' "$jdk_settings" | grep -Eq '^[[:space:]]*java.vendor = Oracle Corporation$'; then
+    die "Expected Oracle JDK $jdk_major at $jdk_home. Set $jdk_override to a valid installed Oracle JDK."
+  fi
+  jdk_version="$(printf '%s\n' "$jdk_settings" | sed -n 's/^[[:space:]]*java\.version = //p')"
+  printf 'MoarBows %s uses Oracle JDK %s at %s\n' "$jdk_override" "$jdk_version" "$jdk_home" >&2
+  printf '%s\n' "$jdk_home"
+}
+
+JAVA_HOME="$(select_jdk "${MOARBOWS_BUILD_JAVA_HOME-}" 25 MOARBOWS_BUILD_JAVA_HOME)"
+test_java_home="$(select_jdk "${MOARBOWS_TEST_JAVA_HOME-}" 27 MOARBOWS_TEST_JAVA_HOME)"
+export JAVA_HOME MAVEN_SKIP_RC=1
 
 trim() {
   # MWRAPPER-139:
@@ -147,7 +140,11 @@ MAVEN_HOME="${MAVEN_USER_HOME}/wrapper/dists/${distributionUrlNameMain-}/$(hash_
 
 exec_maven() {
   unset MVNW_VERBOSE MVNW_USERNAME MVNW_PASSWORD MVNW_REPOURL || :
-  exec "$MAVEN_HOME/bin/$MVN_CMD" "$@" || die "cannot exec $MAVEN_HOME/bin/$MVN_CMD"
+  # Maven 3.9 takes the last definition of a user property. Keep validated paths last.
+  exec "$MAVEN_HOME/bin/$MVN_CMD" "$@" \
+    "-Dmoarbows.javac=$(native_path "$JAVA_HOME/bin/javac")" \
+    "-Dmoarbows.testJava=$(native_path "$test_java_home/bin/java")" ||
+    die "cannot exec $MAVEN_HOME/bin/$MVN_CMD"
 }
 
 if [ -d "$MAVEN_HOME" ]; then
@@ -197,7 +194,7 @@ if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
 elif [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
   verbose "Found curl ... using curl"
   curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch $distributionUrl"
-elif set_java_home; then
+else
   verbose "Falling back to use Java to download"
   javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"
   targetZip="$TMP_DOWNLOAD_DIR/$distributionUrlName"
@@ -217,9 +214,9 @@ elif set_java_home; then
 	END
   # For Cygwin/MinGW, switch paths to Windows format before running javac and java
   verbose " - Compiling Downloader.java ..."
-  "$(native_path "$JAVACCMD")" "$(native_path "$javaSource")" || die "Failed to compile Downloader.java"
+  "$JAVA_HOME/bin/javac" "$(native_path "$javaSource")" || die "Failed to compile Downloader.java"
   verbose " - Running Downloader.java ..."
-  "$(native_path "$JAVACMD")" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$distributionUrl" "$(native_path "$targetZip")"
+  "$JAVA_HOME/bin/java" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$distributionUrl" "$(native_path "$targetZip")"
 fi
 
 # If specified, validate the SHA-256 sum of the Maven distribution zip file

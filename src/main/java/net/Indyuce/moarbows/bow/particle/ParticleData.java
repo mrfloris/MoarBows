@@ -1,6 +1,7 @@
 package net.Indyuce.moarbows.bow.particle;
 
 import net.Indyuce.moarbows.util.lib.Validate;
+import net.Indyuce.moarbows.version.VParticle;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -62,7 +63,7 @@ public class ParticleData {
             case "FIREWORKS_SPARK" -> "FIREWORK";
             case "CRIT_MAGIC" -> "ENCHANTED_HIT";
             case "SNOW_SHOVEL" -> "SNOWFLAKE";
-            case "SNOWBALL" -> "ITEM_SNOWBALL";
+            case "SNOWBALL", "ITEM_SNOWBALL" -> VParticle.SNOWFLAKE.get().name();
             case "SLIME" -> "ITEM_SLIME";
             case "BLOCK_CRACK", "BLOCK_DUST" -> "BLOCK";
             case "ITEM_CRACK" -> "ITEM";
@@ -95,10 +96,10 @@ public class ParticleData {
     }
 
     public void displayParticle(Location loc) {
-        display(loc, 0, 0);
+        displayParticle(loc, 0, 0);
     }
 
-    private void display(Location loc, int count, double offset) {
+    public void displayParticle(Location loc, int count, double offset) {
         Object payload = particlePayload();
         loc.getWorld().spawnParticle(particle, loc, count, offset, offset, offset, 0, payload);
     }
@@ -132,7 +133,7 @@ public class ParticleData {
 			loc.setYaw(player.getLocation().getYaw() + (offhand ? -90 : 90));
 			loc.add(loc.getDirection().multiply(.3));
 
-            display(loc, amount, .1);
+            displayParticle(loc, amount, .1);
 		}
 	}
 }

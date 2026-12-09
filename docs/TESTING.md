@@ -1,9 +1,8 @@
 # Compatibility verification
 
-The compatibility build targets Java 25 and Paper 26.2 and 26.3. Compilation
-against an API does not establish complete gameplay compatibility. The automated
-checks below run the production JAR on real Paper servers; connected-client and
-third-party integration checks are listed separately.
+The current prerelease compiles against Paper 26.4 build 53 alpha and targets
+Java 25 bytecode. The automated checks run the release JAR on real Paper servers.
+The connected-client and third-party integration checks below still need staging.
 
 ## Reproduced upstream failure
 
@@ -35,7 +34,41 @@ Local reproduction evidence is retained under `.scratch/baseline/`, including
 the archived sources, compiler diagnostics, generated upstream configuration,
 and `paper-26.2-129-upstream.log`. These disposable files are excluded from Git.
 
-## Automated real-server checks
+## Paper 26.4 early alpha verification for 2.8.0-beta.2
+
+Paper 26.4 build 53 alpha comes from Paper commit `e19204b`. The exact server JAR
+SHA-256 is `1972d2686263cb3419436c0bf3f3a688c7ea870cd415afdee46acc6d52d0af58`.
+The Maven API JAR matched the API embedded in the server bootstrap byte-for-byte.
+[Paper downloads metadata](https://fill.papermc.io/v3/projects/paper/versions/26.4/builds)
+
+The initial 26.4 startup reproduced a plugin initialization failure because
+Minecraft removed `ITEM_SNOWBALL`. On 26.4 the Snow Bow burst and legacy
+`ITEM_SNOWBALL` and `SNOWBALL` trail settings use `Particle.ITEM` with a snowball
+item payload. The earlier Paper builds continue to use their native snowball
+particle. The probe verifies the configured aliases and spawns the particle on
+each server. [Minecraft 26.4 changelog](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-4) · [Paper particle API](https://jd.papermc.io/paper/26.4/org/bukkit/Particle.html#ITEM)
+
+On 2026-12-09, clean verification passed all 52 tests with zero failures for each
+pinned API. The build used Oracle JDK 25.0.5.1 from
+`/Library/Java/JavaVirtualMachines/jdk-25.0.5.1.jdk/Contents/Home`. Forked tests and
+Paper used Oracle JDK 27.0.1.1 from
+`/Library/Java/JavaVirtualMachines/jdk-27.0.1.1.jdk/Contents/Home`. The plugin and
+test classes use Java 25 bytecode (major version 69).
+
+The smoke runs used the same `MoarBows-2.8.0-beta.2.jar` with SHA-256
+`43fbd7b5f27cedc4239775d74ab0088c13e88ff963ee52c4e61c8fa85a3e65f0`.
+
+| Paper runtime | First start and reload | Restart and reload | Shutdown |
+| --- | --- | --- | --- |
+| 26.4 build 53 alpha | 614 assertions, 0 failures | 614 assertions, 0 failures | Clean both times |
+| 26.3 build 134 beta | 610 assertions, 0 failures | 610 assertions, 0 failures | Clean both times |
+| 26.2 build 129 stable | 610 assertions, 0 failures | 610 assertions, 0 failures | Clean both times |
+
+Each phase verified all 28 bows and recipes. The connected-client checks below,
+including visual appearance and WorldGuard integration, remain pending. The
+Windows Maven wrapper has not been run on this Mac.
+
+## Historical checks for 2.8.0-beta.1
 
 The server binaries and bootstrap libraries were copied from the existing
 AncientGates test caches into this project's isolated `.scratch/runtime/`
@@ -93,22 +126,28 @@ Callback probes do not reproduce a connected player's physical bow release,
 Minecraft's native ammo and durability transaction, client inventory interaction,
 or the complete lifetime of every long-running effect.
 
-To run the same checks after accepting the Minecraft EULA:
+## Running the smoke tests
+
+After accepting the Minecraft EULA, build with `./mvnw -B -ntp clean verify` and
+run the current 26.4 smoke target:
 
 ```sh
-python3 scripts/smoke-test.py --accept-eula --version 26.2 \
-  --jar target/MoarBows-2.8.0-beta.1.jar --java /path/to/java25/bin/java
-python3 scripts/smoke-test.py --accept-eula --version 26.3 \
-  --jar target/MoarBows-2.8.0-beta.1.jar --java /path/to/java25/bin/java
+python3 scripts/smoke-test.py --accept-eula --version 26.4 \
+  --jar target/MoarBows-2.8.0-beta.2.jar
 ```
 
 The script verifies pinned server checksums, downloads a missing official server
 JAR, and lets Paper's bootstrap prepare its libraries if necessary. It compiles
-the separate probe using the sibling Java 25 `javac`. A prepared isolated server
-can be selected with `--server-dir`; an existing official download can be reused
-with `--server-jar`. Existing unrelated server content or plugin JARs are rejected.
-Never point this script at a production server: it creates its own configuration,
-test entities, explosions, and disposable flat world.
+the probe with Oracle JDK 25 `javac --release 25` and runs Paper on Oracle JDK 27.
+Both JDKs are discovered on macOS. Set `MOARBOWS_BUILD_JAVA_HOME` and
+`MOARBOWS_TEST_JAVA_HOME` to use explicit installed homes. The 26.4 server uses
+`.scratch/runtime/Paper-26.4/` and loopback port 25586. The 26.2 and 26.3 pins remain
+available through `--version`.
+
+Select a prepared isolated test server with `--server-dir` or reuse an official
+server download with `--server-jar`. The smoke script creates its own
+configuration, test entities, explosions, and disposable flat world. Run it in
+an isolated smoke directory.
 
 Logs are saved as `smoke-first.log` and `smoke-restart.log` inside each runtime
 directory. Any failed assertion, exception, loader error, recipe registration
@@ -150,15 +189,22 @@ No full documentation dump is vendored. Relevant official references include
 [scheduling](https://docs.papermc.io/paper/dev/scheduler/),
 [PDC](https://docs.papermc.io/paper/dev/pdc/),
 [roadmap](https://docs.papermc.io/paper/dev/roadmap/), and the
-[26.2 Javadocs](https://jd.papermc.io/paper/26.2/) and
-[26.3 Javadocs](https://jd.papermc.io/paper/26.3/).
+[26.2 Javadocs](https://jd.papermc.io/paper/26.2/),
+[26.3 Javadocs](https://jd.papermc.io/paper/26.3/), and
+[26.4 build 53 Javadocs](https://jd.papermc.io/paper/26.4/help-doc.html).
 
 Exact `26.2.build.129-stable` and `26.3.build.134-beta` API artifacts were checked
 where cached web documentation lagged. Both require `Particle.Spell` payloads
 for `EFFECT` and `INSTANT_EFFECT`; color and dust particles also require their
 declared typed payloads.
 
+For 26.4 build 53, the exact API retains the shot and hit cancellation, pickup,
+inventory, PDC, scheduling, and typed particle APIs used by MoarBows. Paper's
+roadmap describes upcoming API changes. The build 53 configuration keeps piston
+duplication, unsafe end portal behavior, and skipping tripwire validation disabled,
+and the item sanitizer exclusions empty. [Global configuration](https://docs.papermc.io/paper/reference/global-configuration/) · [Build 53 configuration source](https://github.com/PaperMC/Paper/blob/e19204b11f08d5f3d88638dba37fe7fa3f7e8b0b/paper-server/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java#L283-L315)
+
 For any new Paper build, review current documentation, roadmap, deprecations,
 configuration defaults, and exact API metadata. Explicitly update the API and
-server pins, run a clean Java 25 build and these startup/reload/restart checks,
+server pins, run a clean Oracle JDK 25 build and the startup/reload/restart checks on Oracle JDK 27,
 then complete the connected-client staging checklist before live use.

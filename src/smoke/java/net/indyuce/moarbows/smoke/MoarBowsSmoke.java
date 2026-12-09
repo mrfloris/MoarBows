@@ -3,6 +3,7 @@ package net.indyuce.moarbows.smoke;
 import net.Indyuce.moarbows.MoarBows;
 import net.Indyuce.moarbows.bow.MoarBow;
 import net.Indyuce.moarbows.bow.ArrowMetadata;
+import net.Indyuce.moarbows.bow.particle.ParticleData;
 import net.Indyuce.moarbows.manager.BowManager;
 import net.Indyuce.moarbows.version.VEnchantment;
 import net.Indyuce.moarbows.version.VParticle;
@@ -80,6 +81,17 @@ public final class MoarBowsSmoke extends JavaPlugin {
             });
         }
         check("particle mappings resolve", () -> { for (var particle : VParticle.values()) require(particle.get() != null); });
+        check("legacy snowball particles spawn with the required payload", () -> {
+            for (String name : new String[]{"ITEM_SNOWBALL", "SNOWBALL"}) {
+                var particle = ParticleData.parseParticle(name);
+                require(particle == VParticle.SNOWFLAKE.get());
+                var burst = new ParticleData(particle);
+                if (particle.getDataType() == ItemStack.class) {
+                    require(burst.particlePayload() instanceof ItemStack item && item.getType() == Material.SNOWBALL);
+                }
+                burst.displayParticle(location, 6, .2);
+            }
+        });
         check("enchantment mappings resolve", () -> { for (var enchantment : VEnchantment.values()) require(enchantment.get() != null); });
         check("potion mappings resolve", () -> { for (var potion : VPotionEffectType.values()) require(potion.get() != null); });
         check("metadata migration and identity rejection", () -> {

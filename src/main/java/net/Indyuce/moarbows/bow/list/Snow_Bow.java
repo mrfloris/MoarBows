@@ -16,6 +16,8 @@ import org.bukkit.event.entity.EntityShootBowEvent;
 import net.Indyuce.moarbows.bow.effect.EffectTask;
 
 public class Snow_Bow extends MoarBow {
+	private static final ParticleData SNOWBALL_BURST = new ParticleData(VParticle.SNOWFLAKE.get());
+
 	public Snow_Bow() {
 		super(new String[] { "Shoots a few snowballs.", "The number depends on", "the bow pull force." }, new ParticleData(VParticle.ITEM_SNOWBALL.get()),
 				new String[] { "SNOW_BLOCK,SNOW_BLOCK,SNOW_BLOCK", "SNOW_BLOCK,BOW,SNOW_BLOCK", "SNOW_BLOCK,SNOW_BLOCK,SNOW_BLOCK" });
@@ -40,7 +42,7 @@ public class Snow_Bow extends MoarBow {
 					}
 
 				Location loc = data.getShooter().getEyeLocation().clone();
-				loc.getWorld().spawnParticle(VParticle.SNOWFLAKE.get(), loc, 6, .2, .2, .2, 0);
+				SNOWBALL_BURST.displayParticle(loc, 6, .2);
 				data.getShooter().getWorld().playSound(data.getShooter().getLocation(), Sounds.ENTITY_ARROW_SHOOT, 1, 1.5f);
 				Snowball snowball = net.Indyuce.moarbows.MoarBows.plugin.getArrowManager().trackEffect(data.getShooter().launchProjectile(Snowball.class), data);
 				loc.setPitch(loc.getPitch() + random.nextInt(3) - 1);
